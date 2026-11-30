@@ -3,6 +3,7 @@ import type { Prisma } from '@prisma/client'
 import { buildInquiryOwnershipWhere } from '@/lib/access/inquiryOwnership'
 import { getActiveInquirySources } from './sourceMaster.server'
 import { getActiveInquiryLocations } from './locationMaster.server'
+import { FOLLOWUP_LEGACY_SUB_STATUS_OPTIONS } from '@/lib/inquiryFollowupValidation'
 
 // Keep `FollowUp` as the saved value so existing follow-up queues and reports
 // continue to work, while presenting the friendlier "Followup" label in the UI.
@@ -384,8 +385,10 @@ export async function getInquirySubStatusSuggestions() {
   const seen = new Set<string>()
   const suggestions: string[] = []
 
-  for (const value of INQUIRY_LEAD_SUB_STATUS_OPTIONS) {
-    seen.add(value.toLowerCase())
+  for (const value of [...INQUIRY_LEAD_SUB_STATUS_OPTIONS, ...FOLLOWUP_LEGACY_SUB_STATUS_OPTIONS]) {
+    const key = value.toLowerCase()
+    if (seen.has(key)) continue
+    seen.add(key)
     suggestions.push(value)
   }
 
