@@ -11,6 +11,7 @@ import { matchPartnerVehicle, partnerVehicleSelection, partnerVehicleKey } from 
 import { readablePartnerPayload } from '../src/features/inquiry/partnerPayload.ts'
 import { websiteVehicleRequest } from '../src/features/inquiry/websiteInquiryDisplay.ts'
 import { cleanCatalogName } from '../src/lib/catalogNames.ts'
+import { PORTAL_ASSIGNEE_WHERE } from '../src/features/portal-assignments/assigneePolicy.ts'
 
 function load(path, imports) {
   const source = ts.transpileModule(readFileSync(new URL(`../${path}`, import.meta.url), 'utf8'), {
@@ -23,6 +24,46 @@ function load(path, imports) {
 }
 const catalogModule = { matchPartnerVehicle, partnerVehicleSelection, partnerVehicleKey }
 const variant = { pkVariantId: 10, variant: 'sDrive 20d', carMakeMaster: { pkMakeId: 1, make: 'BMW' }, carModelMaster: { pkModelId: 2, fkMakeId: 1, model: 'X1' } }
+
+test('portal assignment lists and saves active assistants and administrators', async () => {
+  const users = ['InquiryAssistant', 'SystemAdmin', 'SuperAdmin', 'OtherRole'].flatMap((roleName, index) => [
+    { userId: index + 1, roleName, status: 'Active' },
+    { userId: index + 11, roleName, status: 'Inactive' },
+  ])
+  const eligible = (user, where) => user.status === where.status && where.roleName.in.includes(user.roleName)
+  let saved, authorized = true, deleted = false
+  const db = {
+    inquirySourceMaster: { findMany: async () => [], findFirst: async () => ({ sourceId: 1 }) },
+    userTable: {
+      findMany: async ({ where }) => users.filter(user => eligible(user, where)),
+      findFirst: async ({ where }) => users.find(user => user.userId === where.userId && eligible(user, where)),
+    },
+    inquiryPortalAssignment: { upsert: async args => { saved = args }, deleteMany: async () => { deleted = true } },
+  }
+  const queries = load('src/features/portal-assignments/queries.ts', {
+    '@/lib/db/prisma': { prisma: db }, './assigneePolicy': { PORTAL_ASSIGNEE_WHERE },
+  })
+  assert.deepEqual((await queries.getPortalAssignmentSettings()).users.map(user => user.roleName), ['InquiryAssistant', 'SystemAdmin', 'SuperAdmin'])
+  const actions = load('src/features/portal-assignments/actions.ts', {
+    '@/lib/db/prisma': { prisma: db }, './assigneePolicy': { PORTAL_ASSIGNEE_WHERE },
+    'next/cache': { revalidatePath() {} },
+    '@/lib/access/accessControl': { getAuthorizedActorForFunctions: async () => authorized ? { userId: 99 } : null },
+    '@/lib/access/accessCatalog': { PORTAL_ASSIGNMENT_MANAGEMENT_FUNCTION: 'manage-portal-assignments' },
+  })
+  for (const user of users) {
+    saved = null
+    const result = await actions.savePortalAssignment(1, user.userId)
+    const expected = user.status === 'Active' && ['InquiryAssistant', 'SystemAdmin', 'SuperAdmin'].includes(user.roleName)
+    assert.equal(result.success, expected, `${user.status} ${user.roleName}`)
+    assert.equal(saved?.create.assignedToUserId ?? null, expected ? user.userId : null)
+  }
+  assert.equal((await actions.savePortalAssignment(1, null)).success, true)
+  assert.equal(deleted, true)
+  authorized = false
+  saved = null
+  assert.equal((await actions.savePortalAssignment(1, 2)).success, false)
+  assert.equal(saved, null)
+})
 
 test('saved confirmed mappings take precedence and invalid targets fall back to catalog matching', async () => {
   let saved = { variant }
@@ -93,11 +134,12 @@ test('website details load all approved submitted fields without exposing extra 
 
 test('webhook saves resolved catalog fields, keeps original text and retains unmatched inquiries', async () => {
   let selection = partnerVehicleSelection(variant), created, websiteMapping = null, vehicleResolutions = 0
+  let assignee = null, notification = null
   const db = {
     partnerVehicleMapping: { findUnique: async ({ where }) => { assert.equal(where.partner_descriptionKey.partner, 'WEBSITE'); return websiteMapping } },
     partnerWebhookPayload: { create: async () => ({ partnerWebhookPayloadId: 1 }), update: async () => {} },
     inquirySourceMaster: { findFirst: async () => ({ sourceId: 3, displayName: 'CarDekho' }) },
-    inquiryPortalAssignment: { findFirst: async () => null },
+    inquiryPortalAssignment: { findFirst: async ({ where }) => assignee && assignee.status === where.assignedToUser.status && where.assignedToUser.roleName.in.includes(assignee.roleName) ? { assignedToUserId: assignee.userId } : null },
     partnerWebhookLead: { create: async () => ({ partnerWebhookLeadId: 1 }), update: async () => {} },
     inquiry: { create: async ({ data }) => { created = data; return { inquiryId: 7 } } },
     $executeRaw: async () => 0,
@@ -108,7 +150,8 @@ test('webhook saves resolved catalog fields, keeps original text and retains unm
     'node:crypto': crypto, '@prisma/client': { Prisma }, '@/lib/db/prisma': { prisma: db },
     './eventLog': { ensureInquiryActivityLogTable: async () => {}, logInquiryEvent: async () => {} },
     './sourceMaster.server': { ensureInquirySourceMasterSeed: async () => {} },
-    '@/features/notifications/service': { createUserNotification: async () => {} },
+    '@/features/notifications/service': { createUserNotification: async (_, value) => { notification = value } },
+    '@/features/portal-assignments/assigneePolicy': { PORTAL_ASSIGNEE_WHERE },
     './partnerVehicleCatalog.server': { resolvePartnerVehicle: async () => { vehicleResolutions++; return selection } },
     './partnerVehicleCatalog': catalogModule,
   })
@@ -132,6 +175,16 @@ test('webhook saves resolved catalog fields, keeps original text and retains unm
   assert.equal(created.inquiryCarDetails.create.subVariant, website.vehicle_requested)
   assert.ok(created.remark.includes('Website test'))
   assert.equal(vehicleResolutions, 2, 'Website requests must not invoke Cardekho vehicle matching')
+  for (const roleName of ['InquiryAssistant', 'SystemAdmin', 'SuperAdmin', 'OtherRole']) {
+    for (const status of ['Active', 'Inactive']) {
+      assignee = { userId: 42, roleName, status }
+      notification = null
+      await api.receivePartnerInquiry('WEBSITE', { ...website, lead_id: `web-${roleName}-${status}` })
+      const eligible = status === 'Active' && roleName !== 'OtherRole'
+      assert.equal(created.assignedTo, eligible ? 42 : null, `${status} ${roleName}`)
+      assert.equal(notification?.recipientUserId ?? null, eligible ? 42 : null)
+    }
+  }
 })
 
 test('Website quick mapping creates a vehicle from the original payload and remembers it separately', async () => {

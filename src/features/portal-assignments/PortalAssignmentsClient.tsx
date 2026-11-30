@@ -39,7 +39,7 @@ export function PortalAssignmentsClient({ initialSources, users }: { initialSour
     <div className="min-w-0 [overflow-wrap:anywhere] [&_select]:min-h-11 [&_select]:min-w-0 [&_select]:max-w-full [&_select]:text-base sm:[&_select]:text-sm">
       <header className="mb-6">
         <h1 className="text-xl font-bold text-gray-900">Portal Assignments</h1>
-        <p className="mt-0.5 text-sm text-gray-500">Assign each incoming portal source to the InquiryAssistant who owns new enquiries.</p>
+        <p className="mt-0.5 text-sm text-gray-500">Assign each incoming portal source to an active InquiryAssistant, SystemAdmin, or SuperAdmin who will receive new enquiries.</p>
       </header>
       {message ? <div role="status" aria-live="polite" className={`mb-4 rounded-lg border px-4 py-3 text-sm ${message === 'Portal assignment saved.' ? 'border-emerald-200 bg-emerald-50 text-emerald-700' : 'border-red-200 bg-red-50 text-red-700'}`}>{message}</div> : null}
       <div className="space-y-3 lg:hidden">
@@ -76,7 +76,7 @@ export function PortalAssignmentsClient({ initialSources, users }: { initialSour
         })}
       </Table>
       </div>
-      {users.length === 0 ? <p className="mt-3 text-sm text-amber-700">No active InquiryAssistant users are available for assignment.</p> : null}
+      {users.length === 0 ? <p className="mt-3 text-sm text-amber-700">No active InquiryAssistant, SystemAdmin, or SuperAdmin users are available for assignment.</p> : null}
     </div>
   )
 }

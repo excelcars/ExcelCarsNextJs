@@ -28,7 +28,7 @@ function nodes(element) {
 const recharts = Object.fromEntries(['BarChart', 'Bar', 'Cell', 'XAxis', 'YAxis', 'CartesianGrid', 'Tooltip', 'ResponsiveContainer'].map(name => [name, name]))
 const imports = { 'react/jsx-runtime': jsxRuntime, recharts, '@/components/ui': { N: '#1B2A6B' } }
 
-test('appointment dashboard counts and linked follow-up queue include current and legacy sub-status names', async () => {
+test('appointment dashboard counts and linked follow-up queue include scheduled visits and legacy sub-status names', async () => {
   const appointments = load('src/lib/inquiryAppointments.ts', {})
   let aggregate
   const dashboard = load('src/features/dashboard/queries.ts', {
@@ -49,16 +49,17 @@ test('appointment dashboard counts and linked follow-up queue include current an
   assert.equal(params.get('followUpDateFrom'), params.get('followUpDateTo'))
   assert.equal(new URL(appointment.ownHref, 'https://example.test').searchParams.get('userId'), '7')
 
-  // Both total and own aggregate clauses must include both saved names.
+  // Both total and own aggregate clauses must include all three saved names.
   const clauses = aggregate.sql.split('\n').filter(line => /AS (?:own_)?appointment,/.test(line))
   assert.equal(clauses.length, 2)
   for (const clause of clauses) {
     assert.match(clause, /status = 'FollowUp'/)
-    assert.match(clause, /LOWER\(sub_status\) IN \(\?,\?\)/)
+    assert.match(clause, /LOWER\(sub_status\) IN \(\?,\?,\?\)/)
     assert.match(clause, /follow_up_date >= \? AND follow_up_date < \?/)
   }
   assert.equal(aggregate.values.filter(value => value === 'appointment fixed').length, 2)
   assert.equal(aggregate.values.filter(value => value === 'appt. fixed').length, 2)
+  assert.equal(aggregate.values.filter(value => value === 'visit scheduled').length, 2)
 
   let where
   const followups = load('src/features/followup/queries.ts', {
@@ -75,9 +76,9 @@ test('appointment dashboard counts and linked follow-up queue include current an
     'customerMobile', 'userId', 'makeId', 'modelId', 'variantId',
   ].map(key => [key, '']))
   Object.assign(filters, Object.fromEntries(params), { classification: 'All', page: 1 })
-  for (const subStatus of ['Appointment Fixed', 'Appt. Fixed', 'appointment fixed']) {
+  for (const subStatus of ['Appointment Fixed', 'Appt. Fixed', 'appointment fixed', 'Visit scheduled', 'Visit Scheduled', ' visit scheduled ']) {
     await followups.listFollowupQueue({ ...filters, subStatus })
-    assert.deepEqual(Array.from(where.subStatus.in), ['Appointment Fixed', 'Appt. Fixed'])
+    assert.deepEqual(Array.from(where.subStatus.in), ['Appointment Fixed', 'Appt. Fixed', 'Visit scheduled'])
     assert.equal(where.subStatus.mode, 'insensitive')
     assert.equal(where.status, 'FollowUp')
     assert.ok(where.followUpDate.gte < where.followUpDate.lte)

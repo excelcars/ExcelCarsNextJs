@@ -12,7 +12,7 @@ import { InquiryDetailView } from '@/features/inquiry/InquiryDetailView'
 import { INQUIRY_CLASSIFICATIONS, INQUIRY_STATUSES, inquiryStatusLabel } from '@/features/inquiry/queries'
 import { getInquiryDetail, updateInquiry, type InquiryCarInput, type InquiryFormInput } from '@/features/inquiry/actions'
 import { isValidYear } from '@/lib/validation'
-import { FOLLOWUP_LEGACY_SUB_STATUS_OPTIONS, isFollowupStatus, normalizeInquiryCarYear, resolveFollowupSubStatusInput, validateFollowupLogInput, validateInquiryFormInput } from '@/lib/inquiryFollowupValidation'
+import { isFollowupStatus, normalizeInquiryCarYear, resolveFollowupSubStatusInput, validateFollowupLogInput, validateInquiryFormInput } from '@/lib/inquiryFollowupValidation'
 import { LIST_FILTER_DEBOUNCE_MS } from '@/lib/listFilterTiming'
 import { useDebouncedValue } from '@/lib/useDebouncedValue'
 import type { InquirySourceOption } from '@/features/inquiry/sourceMaster'
@@ -38,7 +38,6 @@ import { summarizeVehicleEmailEngagement } from '@/lib/vehicleEmailEngagement'
 
 const CLASSIFICATIONS = ['Hot', 'Warm', 'Cold'] as const
 const STATUSES = ['Open', 'FollowUp', 'Closed'] as const
-const SUB_STATUS_SUGGESTIONS = [...FOLLOWUP_LEGACY_SUB_STATUS_OPTIONS]
 const FOLLOWUP_OTHER_SUB_STATUS_VALUE = '__OTHER__'
 const VEHICLE_YEAR_OPTIONS = Array.from(
   { length: new Date().getFullYear() - 1899 },
@@ -73,9 +72,9 @@ function formatFriendlyStatus(status: string, subStatus: string) {
   return status || '—'
 }
 
-function usesOtherSubStatus(subStatus: string | null | undefined) {
+function usesOtherSubStatus(subStatus: string | null | undefined, suggestions: string[]) {
   const value = clean(subStatus)
-  return !!value && !(SUB_STATUS_SUGGESTIONS as readonly string[]).includes(value)
+  return !!value && (value.toLowerCase() === 'other' || !suggestions.includes(value))
 }
 
 function getFriendlyStatusKey(status: string, subStatus: string) {
@@ -734,8 +733,6 @@ export function FollowupClient({
         followUpDateTo !== initialFollowUpDateTo ||
         visitedDateFrom !== initialVisitedDateFrom ||
         visitedDateTo !== initialVisitedDateTo
-        || budgetFrom !== initialBudgetFrom
-        || budgetTo !== initialBudgetTo
       ) {
         pushQuery({
           inquiryDateFrom,
@@ -744,8 +741,6 @@ export function FollowupClient({
           followUpDateTo,
           visitedDateFrom,
           visitedDateTo,
-          budgetFrom,
-          budgetTo,
           page: '1',
         })
       }
@@ -765,10 +760,6 @@ export function FollowupClient({
     inquiryDateTo,
     visitedDateFrom,
     visitedDateTo,
-    budgetFrom,
-    budgetTo,
-    initialBudgetFrom,
-    initialBudgetTo,
   ])
 
   const resetCarEditor = () => {
@@ -934,9 +925,9 @@ export function FollowupClient({
     setForm({
       ...emptyForm(),
       classification: r.classification ?? 'Warm',
-      subStatus: usesOtherSubStatus(r.subStatus) ? '' : (r.subStatus ?? ''),
-      useOtherSubStatus: usesOtherSubStatus(r.subStatus),
-      otherSubStatus: usesOtherSubStatus(r.subStatus) ? (r.subStatus ?? '') : '',
+      subStatus: usesOtherSubStatus(r.subStatus, subStatusSuggestions) ? '' : (r.subStatus ?? ''),
+      useOtherSubStatus: usesOtherSubStatus(r.subStatus, subStatusSuggestions),
+      otherSubStatus: usesOtherSubStatus(r.subStatus, subStatusSuggestions) ? (r.subStatus ?? '') : '',
     })
     setError('')
     setErrors({})
@@ -1412,8 +1403,11 @@ export function FollowupClient({
         onFollowUpDateToChange={setFollowUpDateTo}
         onVisitedDateFromChange={setVisitedDateFrom}
         onVisitedDateToChange={setVisitedDateTo}
-        onBudgetFromChange={setBudgetFrom}
-        onBudgetToChange={setBudgetTo}
+        onBudgetApply={(budgetFrom, budgetTo) => {
+          setBudgetFrom(budgetFrom)
+          setBudgetTo(budgetTo)
+          pushQuery({ budgetFrom, budgetTo, page: '1' })
+        }}
       />
 
       <div className="mb-4 flex justify-end">
@@ -1435,7 +1429,7 @@ export function FollowupClient({
             pageSize={25}
             onLogFollowup={openLog}
             renderInlineCells={row => logRow?.inquiryId === row.inquiryId ? {
-              classification: <div className="space-y-2"><FormDropdown label="Classification" value={form.classification} options={CLASSIFICATIONS.map(value => ({ value, label: value }))} placeholder="Select" error={errors.classification} errorMessage="Classification is required." onChange={value => f('classification', value)} /><FormDropdown label="Status" value={form.status} options={STATUSES.map(value => ({ value, label: value === 'FollowUp' ? 'Follow-up' : value }))} placeholder="Select" error={errors.status} errorMessage="Status is required." onChange={value => { f('status', value); if (value === 'Closed') f('nextFollowUpDate', '') }} /><FormDropdown label="Sub-status" value={form.useOtherSubStatus ? FOLLOWUP_OTHER_SUB_STATUS_VALUE : form.subStatus} options={[...SUB_STATUS_SUGGESTIONS.map(value => ({ value, label: value })), { value: FOLLOWUP_OTHER_SUB_STATUS_VALUE, label: 'OTHER' }]} placeholder="Select" allowClear onChange={value => { if (value === FOLLOWUP_OTHER_SUB_STATUS_VALUE) { f('useOtherSubStatus', true); f('subStatus', ''); return }; f('useOtherSubStatus', false); f('otherSubStatus', ''); f('subStatus', value) }} />{form.useOtherSubStatus ? <Input label="Other sub-status" value={form.otherSubStatus ?? ''} error={errors.otherSubStatus} errorMessage="Enter the custom sub-status." onChange={event => f('otherSubStatus', event.target.value)} /> : null}</div>,
+              classification: <div className="space-y-2"><FormDropdown label="Classification" value={form.classification} options={CLASSIFICATIONS.map(value => ({ value, label: value }))} placeholder="Select" error={errors.classification} errorMessage="Classification is required." onChange={value => f('classification', value)} /><FormDropdown label="Status" value={form.status} options={STATUSES.map(value => ({ value, label: value === 'FollowUp' ? 'Follow-up' : value }))} placeholder="Select" error={errors.status} errorMessage="Status is required." onChange={value => { f('status', value); if (value === 'Closed') f('nextFollowUpDate', '') }} /><FormDropdown label="Sub-status" value={form.useOtherSubStatus ? FOLLOWUP_OTHER_SUB_STATUS_VALUE : form.subStatus} options={[...subStatusSuggestions.filter(value => value.toLowerCase() !== 'other').map(value => ({ value, label: value })), { value: FOLLOWUP_OTHER_SUB_STATUS_VALUE, label: 'OTHER' }]} placeholder="Select" allowClear onChange={value => { if (value === FOLLOWUP_OTHER_SUB_STATUS_VALUE) { f('useOtherSubStatus', true); f('subStatus', ''); return }; f('useOtherSubStatus', false); f('otherSubStatus', ''); f('subStatus', value) }} />{form.useOtherSubStatus ? <Input label="Other sub-status" value={form.otherSubStatus ?? ''} error={errors.otherSubStatus} errorMessage="Enter the custom sub-status." onChange={event => f('otherSubStatus', event.target.value)} /> : null}</div>,
               followup: <div className="space-y-2"><Input label="Follow-up date" type="date" value={form.nextFollowUpDate} error={errors.nextFollowUpDate} errorMessage="Select a follow-up date today or later." disabled={!isFollowupStatus(form.status)} onChange={event => f('nextFollowUpDate', event.target.value)} /><div className="pt-1 text-xs text-gray-500"><span className="font-semibold text-gray-700">Inquiry made by:</span> {row.createdByUser?.displayName ?? row.createdByUser?.userName ?? (row.createdBy ? `User #${row.createdBy}` : '—')}</div></div>,
               remark: <div className="min-w-0"><Textarea label="Remark *" value={form.comments} error={errors.comments} errorMessage="Remark is required." onChange={event => f('comments', event.target.value)} placeholder="Update..." className="min-h-20 min-w-0 w-full" />{error ? <div className="mt-2 text-xs font-medium text-red-600">{error}</div> : null}</div>,
               actions: <><button type="button" onClick={save} disabled={isPending} className="min-h-11 rounded-lg bg-green-50 px-3 py-2 text-sm font-semibold text-green-700 transition hover:bg-green-100 disabled:opacity-50" title="Save follow-up">{isPending ? 'Saving...' : 'Save'}</button><button type="button" onClick={() => setLogRow(null)} disabled={isPending} className="min-h-11 rounded-lg border border-gray-200 px-3 py-2 text-sm font-medium text-gray-600 transition hover:bg-gray-100 disabled:opacity-50" title="Cancel inline edit">Cancel</button></>,
@@ -1499,7 +1493,7 @@ export function FollowupClient({
                   <div className="grid gap-4 md:grid-cols-2">
                     <FormDropdown label="Classification" value={form.classification} options={CLASSIFICATIONS.map(value => ({ value, label: value }))} placeholder="Select classification" onChange={value => f('classification', value)} />
                     <FormDropdown label="Status *" value={friendlyStatusKey} options={FRIENDLY_STATUS_OPTIONS.map(option => ({ value: option.key, label: option.label }))} placeholder="Select status" error={errors.status} onChange={value => { const selected = FRIENDLY_STATUS_OPTIONS.find(option => option.key === value); if (!selected) return; f('status', selected.status); f('subStatus', selected.subStatus); f('useOtherSubStatus', false); f('otherSubStatus', ''); if (selected.status === 'Closed') f('nextFollowUpDate', '') }} />
-                    <FormDropdown label="Sub-status" value={form.useOtherSubStatus ? FOLLOWUP_OTHER_SUB_STATUS_VALUE : form.subStatus} options={[...SUB_STATUS_SUGGESTIONS.map(value => ({ value, label: value })), { value: FOLLOWUP_OTHER_SUB_STATUS_VALUE, label: 'OTHER' }]} placeholder="Select sub-status" allowClear onChange={value => { if (value === FOLLOWUP_OTHER_SUB_STATUS_VALUE) { f('useOtherSubStatus', true); f('subStatus', ''); return }; f('useOtherSubStatus', false); f('otherSubStatus', ''); f('subStatus', value) }} />
+                    <FormDropdown label="Sub-status" value={form.useOtherSubStatus ? FOLLOWUP_OTHER_SUB_STATUS_VALUE : form.subStatus} options={[...subStatusSuggestions.filter(value => value.toLowerCase() !== 'other').map(value => ({ value, label: value })), { value: FOLLOWUP_OTHER_SUB_STATUS_VALUE, label: 'OTHER' }]} placeholder="Select sub-status" allowClear onChange={value => { if (value === FOLLOWUP_OTHER_SUB_STATUS_VALUE) { f('useOtherSubStatus', true); f('subStatus', ''); return }; f('useOtherSubStatus', false); f('otherSubStatus', ''); f('subStatus', value) }} />
                     <Input label={nextDateRequired ? 'Next Follow-up Date *' : 'Next Follow-up Date'} type="date" value={form.nextFollowUpDate} onChange={e => f('nextFollowUpDate', e.target.value)} error={errors.nextFollowUpDate} disabled={!nextDateRequired} />
                     {form.useOtherSubStatus ? <Input label="Other Sub-status *" value={form.otherSubStatus ?? ''} onChange={e => f('otherSubStatus', e.target.value)} error={errors.otherSubStatus} placeholder="Enter sub-status" /> : null}
                   </div>
@@ -1571,7 +1565,7 @@ export function FollowupClient({
                         <FormDropdown
                           label="Sub-status"
                           value={form.useOtherSubStatus ? FOLLOWUP_OTHER_SUB_STATUS_VALUE : form.subStatus}
-                          options={[...SUB_STATUS_SUGGESTIONS.map(value => ({ value, label: value })), { value: FOLLOWUP_OTHER_SUB_STATUS_VALUE, label: 'OTHER' }]}
+                          options={[...subStatusSuggestions.filter(value => value.toLowerCase() !== 'other').map(value => ({ value, label: value })), { value: FOLLOWUP_OTHER_SUB_STATUS_VALUE, label: 'OTHER' }]}
                           placeholder="-- none --"
                           allowClear
                           onChange={value => {

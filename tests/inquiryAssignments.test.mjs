@@ -4,6 +4,7 @@ import { runInNewContext } from 'node:vm'
 import test from 'node:test'
 import ts from 'typescript'
 import { Prisma } from '@prisma/client'
+import { FOLLOWUP_LEGACY_SUB_STATUS_OPTIONS } from '../src/lib/inquiryFollowupValidation.ts'
 
 function load(path, imports) {
   const source = ts.transpileModule(readFileSync(new URL(`../${path}`, import.meta.url), 'utf8'), {
@@ -43,6 +44,7 @@ function inquiryQueries(prisma) {
   return load('src/features/inquiry/queries.ts', {
     '@/lib/db/prisma': { prisma }, '@/lib/access/inquiryOwnership': ownership,
     './sourceMaster.server': {}, './locationMaster.server': {},
+    '@/lib/inquiryFollowupValidation': { FOLLOWUP_LEGACY_SUB_STATUS_OPTIONS },
   })
 }
 const inquiryFilters = {
@@ -55,6 +57,21 @@ const followupFilters = {
   followUpDateFrom: '', followUpDateTo: '', visitedDateFrom: '', visitedDateTo: '', budgetFrom: '', budgetTo: '',
   status: 'FollowUp', subStatus: '', website: '', customerMobile: '', userId: '', makeId: '', modelId: '', variantId: '', page: 1,
 }
+
+test('enquiry and follow-up suggestions include appointment, legacy, and custom sub-statuses without duplicate labels', async () => {
+  const api = inquiryQueries({ inquiry: { findMany: async () => [
+    { subStatus: 'appointment fixed' }, { subStatus: 'Visit scheduled' },
+    { subStatus: 'Deal done' }, { subStatus: ' Partner checking stock ' },
+    { subStatus: 'PARTNER CHECKING STOCK' }, { subStatus: '' }, { subStatus: null },
+  ] } })
+  const options = await api.getInquirySubStatusSuggestions()
+  for (const expected of ['Appointment Fixed', 'Call Later', 'Visited', 'Visit scheduled', 'Already Bought Car', 'Deal Done', 'Partner checking stock']) {
+    assert.ok(options.includes(expected), expected)
+  }
+  assert.equal(new Set(options.map(value => value.toLowerCase())).size, options.length)
+  assert.equal(options.filter(value => value.toLowerCase() === 'appointment fixed').length, 1)
+  assert.equal(options.filter(value => value.toLowerCase() === 'deal done').length, 1)
+})
 
 test('follow-up defaults to my assignments, preserves explicit admin scopes, and enforces assistant restrictions', async () => {
   const { resolveFollowupUserId } = load('src/features/followup/userScope.ts', {})
@@ -183,12 +200,12 @@ for (const kind of ['inquiry', 'followup']) {
   })
 }
 
-test('dropdown includes active assistants without employee links and keeps user IDs as assignment keys', async () => {
+test('dropdown includes active users of all roles without requiring employee links', async () => {
   let args
   const rows = [{ userId: 7, empId: null, userName: 'assistant', displayName: null, employee: null }]
   const api = inquiryQueries({ userTable: { findMany: async query => { args = query; return rows } } })
   assert.equal(await api.getInquiryAssistants(), rows)
-  assert.deepEqual(plain(args.where), { status: 'Active', roleName: 'InquiryAssistant' })
+  assert.deepEqual(plain(args.where), { status: 'Active' })
   assert.ok(args.select.userId && args.select.employee.select.empFirstName)
 })
 
