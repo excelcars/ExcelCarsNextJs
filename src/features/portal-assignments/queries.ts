@@ -1,4 +1,5 @@
 import { prisma } from '@/lib/db/prisma'
+import { PORTAL_ASSIGNEE_WHERE } from './assigneePolicy'
 
 export async function getPortalAssignmentSettings() {
   const [sources, users] = await Promise.all([
@@ -20,7 +21,7 @@ export async function getPortalAssignmentSettings() {
       },
     }),
     prisma.userTable.findMany({
-      where: { status: 'Active', roleName: 'InquiryAssistant' },
+      where: PORTAL_ASSIGNEE_WHERE,
       orderBy: [{ displayName: 'asc' }, { userName: 'asc' }, { userId: 'asc' }],
       select: { userId: true, displayName: true, userName: true },
     }),

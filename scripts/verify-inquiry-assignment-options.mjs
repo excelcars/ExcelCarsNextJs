@@ -19,7 +19,7 @@ for (const environment of ['staging', 'production']) {
     const compiledModule = { exports: {} }
     runInNewContext(source, { module: compiledModule, exports: compiledModule.exports, require(name) {
       if (name === '@/lib/db/prisma') return { prisma: db }
-      if (['@/lib/access/inquiryOwnership', './sourceMaster.server', './locationMaster.server'].includes(name)) return {}
+      if (['@/lib/access/inquiryOwnership', './sourceMaster.server', './locationMaster.server', '@/lib/inquiryFollowupValidation'].includes(name)) return {}
       throw new Error(`Unexpected dependency: ${name}`)
     } })
     const [options, legacyOptions] = await Promise.all([

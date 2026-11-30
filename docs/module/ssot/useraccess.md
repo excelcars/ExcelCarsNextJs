@@ -6,7 +6,7 @@
 
 ## Scope and evidence
 
-User Access manages employee-backed login accounts and assigns each account one role. It does not define the permissions granted by a role; that belongs to Role Access.
+User Access lists all login accounts, including accounts without an employee profile, and assigns each account one role. New accounts are created with an employee profile. It does not define the permissions granted by a role; that belongs to Role Access.
 
 Related module: [Profile SSOT](profile.md). The Profile module is the self-service surface for the same authenticated user's account and linked employee record. Shared field limits and password validation are defined in `src/lib/profileValidation.ts`; User Access applies them to administrator-created and administrator-edited accounts.
 
@@ -20,7 +20,7 @@ Opening the route and every mutation require an active user with `User_Access_Ma
 
 An account is `UserTable`; its employee profile is `AddEmployee`, joined by `empId`. Roles come from `RoleMaster`; optional state comes from `IndianStatesMaster`.
 
-The listing is paginated at 25 rows and filters by free-text search, status, role, and state. Search checks account username/email/display name, employee name/contact/city, and role name. It includes active and inactive accounts.
+The listing is paginated at 25 rows and filters by free-text search, status, role, and state. Search checks account username/email/display name, employee name/contact/city, and role name. It includes active and inactive accounts with or without an employee link. A state filter matches linked employee profiles only. Missing employee fields display a dash; name and email fall back to the account values.
 
 ## Create and update
 

@@ -34,24 +34,31 @@ export async function GET(req: NextRequest) {
     sheet.getCell('A1').font = { bold: true, size: 16, color: { argb: 'FFFFFFFF' } }
     sheet.getCell('A1').fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FF1B2A6B' } }
     sheet.getCell('A2').value = `Filters: ${Object.entries(filters).filter(([, value]) => value && value !== 'All').map(([key, value]) => `${key}: ${value}`).join(' · ') || 'All records'}`
-    sheet.addRow([])
-    sheet.columns = [
-      ['SKU', 'sku'], ['Reg No', 'registrationNo'], ['Make', 'make'], ['Model', 'model'], ['Variant', 'variant'], ['Year', 'year'], ['Month', 'month'], ['Colour', 'colour'], ['Fuel', 'fuelType'], ['KM', 'kmsDriven'], ['Owners', 'noOfOwners'], ['Tax', 'tax'], ['Insurance Type', 'insuranceType'], ['Price', 'price'], ['Status', 'status'], ['Remarks', 'otherRemarks'], ['Internal Comments', 'internalComments'], ['Owner', 'ownedBy'],
-    ].map(([header, key]) => ({ header, key, width: 18 }))
+    const columns = [
+      ['SKU', 'sku'], ['Vehicle', 'vehicle'], ['Year / Month', 'yearMonth'], ['Fuel', 'fuelType'],
+      ['Color', 'colour'], ['Number of Owner', 'noOfOwners'], ['Registration number', 'registrationNo'],
+      ['Tax', 'tax'], ['Kms Driven', 'kmsDriven'], ['Insurance', 'insuranceType'], ['Price', 'price'],
+      ['Remarks', 'otherRemarks'], ['Internal remarks', 'internalComments'], ['Status', 'status'],
+      ['Owned Type', 'ownedType'], ['Owner Name', 'ownedBy'], ['Owner Number', 'mobileNoOwnedBy'], ['Owner Email', 'emailIdOwnedBy'],
+    ]
+    sheet.columns = columns.map(([, key]) => ({ key, width: ['vehicle', 'otherRemarks', 'internalComments', 'emailIdOwnedBy'].includes(key) ? 32 : 20 }))
     const headerRow = sheet.getRow(4)
-    headerRow.values = sheet.columns.map(column => String(column.header ?? ''))
+    headerRow.values = columns.map(([header]) => header)
     headerRow.font = { bold: true, color: { argb: 'FFFFFFFF' } }
     headerRow.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FF1B2A6B' } }
     rows.forEach(row => sheet.addRow({
       ...row,
-      make: row.carVariantMaster?.carMakeMaster?.make ?? row.makeLegacy,
-      model: row.carVariantMaster?.carModelMaster?.model ?? row.modelLegacy,
-      variant: row.carVariantMaster?.variant ?? row.variantLegacy,
+      vehicle: [row.carVariantMaster?.carMakeMaster?.make || row.makeLegacy, row.carVariantMaster?.carModelMaster?.model || row.modelLegacy, row.carVariantMaster?.variant || row.variantLegacy].filter(Boolean).join(' '),
+      yearMonth: [row.year, row.month].filter(value => value !== null && value !== '').join(' / '),
       kmsDriven: row.kmsDriven ? Number(row.kmsDriven) : null,
       price: row.price ? Number(row.price) : null,
     }))
     sheet.getColumn('kmsDriven').numFmt = '#,##0'
     sheet.getColumn('price').numFmt = '₹#,##0'
+    sheet.eachRow({ includeEmpty: false }, (row, rowNumber) => {
+      if (rowNumber >= 4) row.alignment = { vertical: 'top', wrapText: true }
+    })
+    sheet.autoFilter = 'A4:R4'
     sheet.views = [{ state: 'frozen', ySplit: 4 }]
     const buffer = await workbook.xlsx.writeBuffer()
     return new NextResponse(buffer, { headers: {
