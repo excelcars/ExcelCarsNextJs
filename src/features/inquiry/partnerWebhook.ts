@@ -6,6 +6,7 @@ import { ensureInquirySourceMasterSeed } from './sourceMaster.server'
 import { createUserNotification } from '@/features/notifications/service'
 import { resolvePartnerVehicle } from './partnerVehicleCatalog.server'
 import { partnerVehicleKey, partnerVehicleSelection } from './partnerVehicleCatalog'
+import { PORTAL_ASSIGNEE_WHERE } from '@/features/portal-assignments/assigneePolicy'
 
 
 type Partner = 'CARDEKHO' | 'JUSTDIAL' | 'WEBSITE'
@@ -203,7 +204,7 @@ const source = await prisma.inquirySourceMaster.findFirst({
 
   const [customerId, assignment] = await Promise.all([
     findCustomerId(lead.mobile),
-    prisma.inquiryPortalAssignment.findFirst({ where: { sourceId: source.sourceId, isActive: true, assignedToUser: { status: 'Active', roleName: 'InquiryAssistant' } }, select: { assignedToUserId: true } }),
+    prisma.inquiryPortalAssignment.findFirst({ where: { sourceId: source.sourceId, isActive: true, assignedToUser: PORTAL_ASSIGNEE_WHERE }, select: { assignedToUserId: true } }),
   ])
 
   try {

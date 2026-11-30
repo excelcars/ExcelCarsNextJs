@@ -1,6 +1,6 @@
 'use client'
 
-import { useEffect, useId, useRef, useState, useTransition } from 'react'
+import { useEffect, useId, useRef, useState, useTransition, type ReactNode } from 'react'
 import { useRouter } from 'next/navigation'
 import Link from 'next/link'
 import { Image as ImageIcon, Download, Eye, ChevronLeft, ChevronRight } from 'lucide-react'
@@ -24,7 +24,12 @@ interface StockRow {
   otherRemarks: string | null
   internalComments: string | null
   ownedBy: string | null
+  ownedType: string | null
+  emailIdOwnedBy: string | null
   mobileNoOwnedBy: string | null
+  makeLegacy: string | null
+  modelLegacy: string | null
+  variantLegacy: string | null
   customerName: string | null
   carVariantMaster: {
     variant: string | null
@@ -46,6 +51,7 @@ const STOCK_REPORT_PAGE_SIZES = [25, 50, 100] as const
 const OPTIONAL_COLUMNS = [
   ['sku', 'SKU'], ['registrationNo', 'Reg No'], ['fuelType', 'Fuel'], ['ownerCount', 'Owner Count'], ['owner', 'Owner Name'],
   ['tax', 'Tax'], ['insurance', 'Insurance'], ['remarks', 'Remarks'], ['comments', 'Internal Comments'], ['photos', 'Photos'],
+  ['ownerType', 'Owned Type'], ['ownerMobile', 'Owner Number'], ['ownerEmail', 'Owner Email'],
 ] as const
 type OptionalColumn = (typeof OPTIONAL_COLUMNS)[number][0]
 const clean = (v: string | null | undefined) => (!v || JUNK_VALUES.has(v.trim().toLowerCase()) ? '' : v)
@@ -209,12 +215,48 @@ export function StockReportClient({ initialData, initialFilters, total, page, pa
     }
   }
 
-  const tableHeaders = [
-    ...(visibleColumns.has('sku') ? ['SKU'] : []), ...(visibleColumns.has('registrationNo') ? ['Reg No'] : []), 'Vehicle', 'Year / Month',
-    ...(visibleColumns.has('fuelType') ? ['Fuel'] : []), 'KM Driven', ...(visibleColumns.has('ownerCount') ? ['Owner Count'] : []), ...(visibleColumns.has('owner') ? ['Owner Name'] : []), ...(visibleColumns.has('tax') ? ['Tax'] : []), ...(visibleColumns.has('insurance') ? ['Insurance'] : []), 'Price', 'Status', ...(visibleColumns.has('remarks') ? ['Remarks'] : []), ...(visibleColumns.has('comments') ? ['Internal Comments'] : []), ...(visibleColumns.has('photos') ? ['Photos'] : []), ...(canAccessInventory ? ['Actions'] : []),
-  ]
-  const tableWidths = [
-    ...(visibleColumns.has('sku') ? ['6%'] : []), ...(visibleColumns.has('registrationNo') ? ['6%'] : []), '9%', '5%', ...(visibleColumns.has('fuelType') ? ['5%'] : []), '5%', ...(visibleColumns.has('ownerCount') ? ['5%'] : []), ...(visibleColumns.has('owner') ? ['6%'] : []), ...(visibleColumns.has('tax') ? ['5%'] : []), ...(visibleColumns.has('insurance') ? ['6%'] : []), '8%', '7%', ...(visibleColumns.has('remarks') ? ['7%'] : []), ...(visibleColumns.has('comments') ? ['8%'] : []), ...(visibleColumns.has('photos') ? ['6%'] : []), ...(canAccessInventory ? ['7%'] : []),
+  const hasActions = visibleColumns.has('photos') || canAccessInventory
+  const tableHeaders = ['Vehicle', 'Specifications', 'Registration / Usage', 'Price / Remarks / Status', 'Owner Details', ...(hasActions ? ['Photos / Actions'] : [])]
+  const tableWidths = hasActions ? ['18%', '16%', '18%', '21%', '19%', '8%'] : ['20%', '18%', '19%', '23%', '20%']
+
+  const detail = (label: string, value: ReactNode, column?: OptionalColumn) =>
+    !column || visibleColumns.has(column) ? <div key={label} className="min-w-0"><dt className="inline font-medium text-gray-500">{label}: </dt><dd className="inline whitespace-pre-wrap text-gray-800">{value === null || value === undefined || value === '' ? '—' : value}</dd></div> : null
+
+  const rowGroups = (r: StockRow) => [
+    <dl key="vehicle" className="space-y-1.5">
+      {detail('SKU', r.sku, 'sku')}
+      {detail('Make', clean(r.carVariantMaster?.carMakeMaster?.make) || clean(r.makeLegacy))}
+      {detail('Model', clean(r.carVariantMaster?.carModelMaster?.model) || clean(r.modelLegacy))}
+      {detail('Variant', clean(r.carVariantMaster?.variant) || clean(r.variantLegacy))}
+    </dl>,
+    <dl key="specifications" className="space-y-1.5">
+      {detail('Year / Month', `${r.year ?? '—'} / ${r.month ?? '—'}`)}
+      {detail('Fuel', r.fuelType, 'fuelType')}
+      {detail('Color', <><span aria-hidden="true" className="mr-1 inline-block h-2.5 w-2.5 rounded-full ring-1 ring-black/10" style={{ backgroundColor: stockColourSwatch(r.colour) }} />{r.colour || '—'}</>)}
+      {detail('Number of Owner', r.noOfOwners, 'ownerCount')}
+    </dl>,
+    <dl key="registration" className="space-y-1.5">
+      {detail('Registration number', r.registrationNo, 'registrationNo')}
+      {detail('Tax', r.tax, 'tax')}
+      {detail('Kms Driven', r.kmsDriven ? Number(r.kmsDriven).toLocaleString('en-IN') : null)}
+      {detail('Insurance', r.insuranceType, 'insurance')}
+    </dl>,
+    <dl key="price" className="space-y-1.5">
+      {detail('Price', <span className="font-semibold">{fmtMoney(r.price)}</span>)}
+      {detail('Remarks', r.otherRemarks, 'remarks')}
+      {detail('Internal remarks', r.internalComments, 'comments')}
+      {detail('Status', r.status ? <StockStatusBadge label={r.status} /> : null)}
+    </dl>,
+    <dl key="owner" className="space-y-1.5">
+      {detail('Owned Type', r.ownedType, 'ownerType')}
+      {detail('Owner Name', r.ownedBy, 'owner')}
+      {detail('Owner Number', r.mobileNoOwnedBy, 'ownerMobile')}
+      {detail('Owner Email', r.emailIdOwnedBy, 'ownerEmail')}
+    </dl>,
+    ...(hasActions ? [<div key="actions" className="flex flex-wrap gap-2">
+      {visibleColumns.has('photos') && <button type="button" aria-label={`View ${r._count.inventoryPhotos} photos for ${r.registrationNo || r.sku || 'vehicle'}`} disabled={r._count.inventoryPhotos === 0} onClick={() => void openPhotos(r)} className="inline-flex min-h-11 items-center justify-center gap-1 rounded-md border border-blue-100 bg-blue-50 px-2 text-xs font-semibold text-[#1B2A6B] disabled:opacity-40"><ImageIcon className="h-4 w-4 shrink-0" />{r._count.inventoryPhotos}</button>}
+      {canAccessInventory && <Link href={`/inventory?registrationNo=${encodeURIComponent(r.registrationNo ?? '')}`} aria-label="Open Inventory" title="Open Inventory" className="inline-flex min-h-11 w-11 max-w-full items-center justify-center rounded-md border border-[#1B2A6B]/60 text-[#1B2A6B] hover:bg-blue-50 focus-visible:ring-2 focus-visible:ring-blue-500"><Eye className="h-4 w-4" /></Link>}
+    </div>] : []),
   ]
 
   return (
@@ -308,63 +350,19 @@ export function StockReportClient({ initialData, initialFilters, total, page, pa
 
       <div className="space-y-3 lg:hidden">
         {initialData.length === 0 ? <div className="rounded-xl border border-gray-200 bg-white p-8 text-center text-sm text-gray-500">No records found</div> : initialData.map(r => (
-          <article key={r.inventoryId} className="min-w-0 rounded-xl border border-gray-200 bg-white p-4 shadow-sm">
-            <div className="flex flex-wrap items-start justify-between gap-2"><h2 className="min-w-0 flex-1 font-semibold text-gray-900">{[clean(r.carVariantMaster?.carMakeMaster?.make), clean(r.carVariantMaster?.carModelMaster?.model)].filter(Boolean).join(' ') || 'Vehicle'}</h2>{r.status && <StockStatusBadge label={r.status} />}</div>
-            {clean(r.carVariantMaster?.variant) && <p className="mt-1 text-sm text-gray-500">{clean(r.carVariantMaster?.variant)}</p>}
-            <div className="mt-2 flex flex-wrap gap-x-3 gap-y-1 font-mono text-sm text-gray-600">{visibleColumns.has('registrationNo') && <span>{r.registrationNo ?? '—'}</span>}{visibleColumns.has('sku') && <span>SKU: {r.sku ?? '—'}</span>}</div>
-            <p className="mt-3 text-lg font-bold text-gray-900">{fmtMoney(r.price)}</p>
-            <dl className="mt-3 grid grid-cols-1 gap-3 rounded-lg bg-gray-50 p-3 text-sm min-[360px]:grid-cols-2">
-              <div className="min-w-0"><dt className="text-xs text-gray-500">Year / Month</dt><dd className="mt-1 text-gray-800">{r.year ?? '—'} / {r.month ?? '—'}</dd></div>
-              <div className="min-w-0"><dt className="text-xs text-gray-500">KM driven</dt><dd className="mt-1 text-gray-800">{r.kmsDriven ? Number(r.kmsDriven).toLocaleString('en-IN') : '—'}</dd></div>
-              <div className="min-w-0"><dt className="text-xs text-gray-500">Colour</dt><dd className="mt-1 flex items-start gap-2 text-gray-800"><span aria-hidden="true" className="mt-1 h-3 w-3 shrink-0 rounded-full ring-1 ring-black/10" style={{ backgroundColor: stockColourSwatch(r.colour) }} />{r.colour ?? '—'}</dd></div>
-              {visibleColumns.has('fuelType') && <div className="min-w-0"><dt className="text-xs text-gray-500">Fuel</dt><dd className="mt-1 text-gray-800">{r.fuelType ?? '—'}</dd></div>}
-              {visibleColumns.has('ownerCount') && <div className="min-w-0"><dt className="text-xs text-gray-500">Owner count</dt><dd className="mt-1 text-gray-800">{r.noOfOwners ?? '—'}</dd></div>}
-              {visibleColumns.has('owner') && <div className="min-w-0"><dt className="text-xs text-gray-500">Owner name</dt><dd className="mt-1 text-gray-800">{r.ownedBy ?? '—'}</dd></div>}
-              {visibleColumns.has('tax') && <div className="min-w-0"><dt className="text-xs text-gray-500">Tax</dt><dd className="mt-1 text-gray-800">{r.tax ?? '—'}</dd></div>}
-              {visibleColumns.has('insurance') && <div className="min-w-0"><dt className="text-xs text-gray-500">Insurance</dt><dd className="mt-1 text-gray-800">{r.insuranceType ?? '—'}</dd></div>}
-            </dl>
-            {visibleColumns.has('remarks') && <div className="mt-3 text-sm"><p className="text-xs text-gray-500">Remarks</p><p className="mt-1 whitespace-pre-wrap text-gray-700">{r.otherRemarks ?? '—'}</p></div>}
-            {visibleColumns.has('comments') && <div className="mt-3 text-sm"><p className="text-xs text-gray-500">Internal Comments</p><p className="mt-1 whitespace-pre-wrap text-gray-700">{r.internalComments ?? '—'}</p></div>}
-            {(visibleColumns.has('photos') || canAccessInventory) && <div className="mt-3 grid gap-2 border-t border-gray-100 pt-3">
-              {visibleColumns.has('photos') && <Btn className="justify-center" variant="outline" disabled={r._count.inventoryPhotos === 0} onClick={() => void openPhotos(r)}><ImageIcon className="h-4 w-4" />Photos ({r._count.inventoryPhotos})</Btn>}
-              {canAccessInventory && <Link className="flex min-h-11 items-center justify-center gap-2 rounded-md border border-gray-300 text-sm font-medium text-[#1B2A6B] hover:bg-gray-50" href={`/inventory?registrationNo=${encodeURIComponent(r.registrationNo ?? '')}`}><Eye className="h-4 w-4" />Open Inventory</Link>}
-            </div>}
+          <article key={r.inventoryId} aria-label={`Stock ${r.registrationNo || r.sku || r.inventoryId}`} className="min-w-0 rounded-xl border border-gray-200 bg-white p-4 shadow-sm">
+            <div className="grid min-w-0 gap-4 text-sm sm:grid-cols-2">
+              {rowGroups(r).map((group, index) => <section key={group.key} className="min-w-0"><h2 className="mb-2 text-xs font-semibold uppercase tracking-wide text-[#1B2A6B]">{tableHeaders[index]}</h2>{group}</section>)}
+            </div>
           </article>
         ))}
       </div>
-      <div className="hidden lg:block">
-      <Table headers={tableHeaders} columnWidths={tableWidths} empty={initialData.length === 0} stickyLastColumn={canAccessInventory} minWidthClass="min-w-[1680px]" compact>
-        {initialData.map(r => (
-          <tr key={r.inventoryId} className="hover:bg-gray-50 transition">
-            {visibleColumns.has('sku') ? <td className="px-4 py-3 font-mono text-sm text-gray-500">{r.sku ?? '—'}</td> : null}
-            {visibleColumns.has('registrationNo') ? <td className="px-4 py-3 font-mono text-sm font-semibold text-gray-800">{r.registrationNo ?? '—'}</td> : null}
-            <td className="px-4 py-3">
-              <div className="min-w-0"><div className="font-semibold text-gray-900">{clean(r.carVariantMaster?.carMakeMaster?.make)} {clean(r.carVariantMaster?.carModelMaster?.model)}</div><div className="text-sm text-gray-500">{clean(r.carVariantMaster?.variant)}</div><div className="mt-1 flex items-center gap-1 text-sm text-gray-500"><span aria-hidden="true" className="h-3 w-3 shrink-0 rounded-full ring-1 ring-black/10" style={{ backgroundColor: stockColourSwatch(r.colour) }} />{r.colour ?? '—'}</div></div>
-            </td>
-            <td className="px-2 py-3 text-gray-700"><div className="font-semibold">{r.year ?? '—'}</div><div className="mt-1 text-sm text-gray-500">{r.month ?? '—'}</div></td>
-            {visibleColumns.has('fuelType') ? <td className="px-4 py-3 text-gray-700">{r.fuelType ?? '—'}</td> : null}
-            <td className="px-4 py-3 text-gray-700">{r.kmsDriven ? Number(r.kmsDriven).toLocaleString('en-IN') : '—'}</td>
-            {visibleColumns.has('ownerCount') ? <td className="px-4 py-3 text-gray-700">{r.noOfOwners ?? '—'}</td> : null}
-            {visibleColumns.has('owner') ? <td className="px-4 py-3 text-sm text-gray-600">{r.ownedBy ?? '—'}</td> : null}
-            {visibleColumns.has('tax') ? <td className="px-4 py-3 text-gray-700">{r.tax ?? '—'}</td> : null}
-            {visibleColumns.has('insurance') ? <td className="px-4 py-3 text-gray-700">{r.insuranceType ?? '—'}</td> : null}
-            <td className="px-4 py-3 font-semibold text-gray-900">{fmtMoney(r.price)}</td>
-            <td className="px-4 py-3">{r.status ? <StockStatusBadge label={r.status} /> : '—'}</td>
-            {visibleColumns.has('remarks') ? <td className="px-4 py-3 text-sm text-gray-600">{r.otherRemarks ?? '—'}</td> : null}
-            {visibleColumns.has('comments') ? <td className="px-4 py-3 text-sm text-gray-600">{r.internalComments ?? '—'}</td> : null}
-            {visibleColumns.has('photos') ? <td className="px-2 py-3">
-              {r._count.inventoryPhotos > 0 ? (
-                <button onClick={() => openPhotos(r)} className="inline-flex items-center gap-1 rounded-full bg-blue-50 px-2 py-1 text-xs font-semibold text-[#1B2A6B] hover:bg-blue-100">
-                  <ImageIcon className="w-3.5 h-3.5" />{r._count.inventoryPhotos}
-                </button>
-              ) : '—'}
-            </td> : null}
-            {canAccessInventory ? <td className="px-2 py-3">
-              <Link href={`/inventory?registrationNo=${encodeURIComponent(r.registrationNo ?? '')}`} aria-label="Open Inventory" title="Open Inventory" className="group relative inline-flex h-8 w-8 items-center justify-center rounded-md border border-[#1B2A6B]/60 text-[#1B2A6B] transition hover:bg-blue-50 focus:outline-none focus:ring-2 focus:ring-[#1B2A6B]/20"><Eye className="h-4 w-4" /><span role="tooltip" className="pointer-events-none absolute bottom-full left-1/2 z-20 mb-2 -translate-x-1/2 whitespace-nowrap rounded bg-slate-900 px-2 py-1 text-[11px] font-medium text-white opacity-0 shadow-sm transition-opacity group-hover:opacity-100 group-focus-visible:opacity-100">Open Inventory</span></Link>
-            </td> : null}
-          </tr>
-        ))}
-      </Table>
+      <div className="hidden min-w-0 lg:block">
+        <Table headers={tableHeaders} columnWidths={tableWidths} empty={initialData.length === 0} minWidthClass="min-w-0" compact>
+          {initialData.map(r => <tr key={r.inventoryId} className="text-xs leading-relaxed hover:bg-gray-50 xl:text-sm">
+            {rowGroups(r).map(group => <td key={group.key} className="px-2 py-3">{group}</td>)}
+          </tr>)}
+        </Table>
       </div>
 
       <div className="mt-4 flex flex-col gap-3 sm:flex-row sm:flex-wrap sm:items-center sm:justify-between">

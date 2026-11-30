@@ -4,6 +4,7 @@ import { revalidatePath } from 'next/cache'
 import { prisma } from '@/lib/db/prisma'
 import { getAuthorizedActorForFunctions } from '@/lib/access/accessControl'
 import { PORTAL_ASSIGNMENT_MANAGEMENT_FUNCTION } from '@/lib/access/accessCatalog'
+import { PORTAL_ASSIGNEE_WHERE } from './assigneePolicy'
 
 export async function savePortalAssignment(sourceId: number, assignedToUserId: number | null) {
   const actor = await getAuthorizedActorForFunctions([PORTAL_ASSIGNMENT_MANAGEMENT_FUNCTION])
@@ -20,10 +21,10 @@ export async function savePortalAssignment(sourceId: number, assignedToUserId: n
     await prisma.inquiryPortalAssignment.deleteMany({ where: { sourceId } })
   } else {
     const assignee = await prisma.userTable.findFirst({
-      where: { userId: assignedToUserId, status: 'Active', roleName: 'InquiryAssistant' },
+      where: { userId: assignedToUserId, ...PORTAL_ASSIGNEE_WHERE },
       select: { userId: true },
     })
-    if (!assignee) return { success: false, error: 'Select an active InquiryAssistant.' }
+    if (!assignee) return { success: false, error: 'Select an active InquiryAssistant, SystemAdmin, or SuperAdmin.' }
 
     await prisma.inquiryPortalAssignment.upsert({
       where: { sourceId },
