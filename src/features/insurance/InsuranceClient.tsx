@@ -97,7 +97,7 @@ const todayLocalDate = () => {
 const INSURANCE_VALIDATION_MESSAGES: Record<string, string> = {
   agentPartnerId: 'Select an insurance agent.',
   customer: 'Select a customer.',
-  carRegistrationNo: 'Registration number is required.',
+  carRegistrationNo: 'Registration number is required for preowned cars.',
   carType: 'Select a valid car type.',
   carMakeLegacy: 'Make is required.',
   carModelLegacy: 'Model is required.',
@@ -514,7 +514,7 @@ export function InsuranceClient({
     setError('')
     const newErrors: Record<string, boolean> = {}
 
-    if (!form.carRegistrationNo?.trim()) {
+    if (form.carType === 'PreOwned' && !form.carRegistrationNo?.trim()) {
       newErrors.carRegistrationNo = true
     }
     if (!form.agentPartnerId) {
@@ -843,8 +843,8 @@ export function InsuranceClient({
             <div><Input label="Variant *" value={form.carVariantLegacy} onChange={e => f('carVariantLegacy', e.target.value)} error={errors.carVariantLegacy} />{fieldError('carVariantLegacy')}</div>
             <div><Input label="Year" type="number" value={form.carYear ?? ''} onChange={e => f('carYear', e.target.value ? +e.target.value : null)} error={errors.carYear} />{fieldError('carYear')}</div>
             <div className="space-y-1">
-              <Input label="Registration No" value={form.carRegistrationNo} onChange={e => { f('carRegistrationNo', e.target.value); setVehicleLookupMessage('') }} error={errors.carRegistrationNo} />
-              {fieldError('carRegistrationNo')}
+              <Input label={form.carType === 'PreOwned' ? 'Registration No *' : 'Registration No (optional)'} value={form.carRegistrationNo} onChange={e => { f('carRegistrationNo', e.target.value); setVehicleLookupMessage('') }} error={form.carType === 'PreOwned' && errors.carRegistrationNo} />
+              {form.carType === 'PreOwned' && fieldError('carRegistrationNo')}
               <div className="flex flex-wrap items-center gap-2 [&_button]:min-h-11">
                 <Btn type="button" variant="outline" size="sm" onClick={findVehicleByRegistration}>
                   Find by Registration
@@ -868,7 +868,7 @@ export function InsuranceClient({
                 payoutPaymentStatus: initialAmountReceived !== null && current.payoutAmount !== null && initialAmountReceived === current.payoutAmount ? 'Paid' : 'Pending',
               }))
             }} error={errors.initialAmountReceived} />{fieldError('initialAmountReceived')}</div>}
-            <Input label="Total Amount Received" value={formTotalAmountReceived != null ? `₹${Number(formTotalAmountReceived).toLocaleString('en-IN')}` : '₹0'} readOnly className="bg-gray-50" />
+            <Input label="Total Amount Received" value={`₹${Number(editId ? formTotalAmountReceived ?? 0 : form.initialAmountReceived ?? 0).toLocaleString('en-IN')}`} readOnly className="bg-gray-50" />
             <Select label="Payout Status" value={form.payoutPaymentStatus} onChange={e => f('payoutPaymentStatus', e.target.value)}>
               {PAYOUT_STATUSES.map(s => <option key={s}>{s}</option>)}
             </Select>
