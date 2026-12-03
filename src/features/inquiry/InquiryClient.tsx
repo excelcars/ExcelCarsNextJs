@@ -933,6 +933,7 @@ export function InquiryClient({
     region.trim() ? 1 : 0,
     subStatus !== 'All' ? 1 : 0,
     followUpDate ? 1 : 0,
+    inquiryDate ? 1 : 0,
     visitedDate ? 1 : 0,
     budgetMin ? 1 : 0,
     budgetMax ? 1 : 0,
@@ -1654,6 +1655,7 @@ export function InquiryClient({
         modelId={modelId}
         variantId={variantId}
         followUpDate={followUpDate}
+        inquiryDate={inquiryDate}
         visitedDate={visitedDate}
         budgetMin={budgetMin}
         budgetMax={budgetMax}
@@ -1661,7 +1663,7 @@ export function InquiryClient({
         status={status}
         quickFilter={quickFilter}
         isRoutePending={isRoutePending}
-        hasActiveFilters={Boolean(search.trim() || status !== 'All' || classification !== 'All' || source !== 'All' || locationId || location.trim() || region.trim() || subStatus !== 'All' || followUpDate || visitedDate || budgetMin || budgetMax || makeId || modelId || variantId)}
+        hasActiveFilters={hasActiveFilters}
         sourceOptions={sourceOptions}
         locationOptions={locationOptions}
         subStatusSuggestions={subStatusSuggestions}
@@ -1679,6 +1681,7 @@ export function InquiryClient({
         onModelChange={modelId => pushQuery({ modelId, variantId: '' })}
         onVariantChange={variantId => pushQuery({ variantId })}
         onFollowUpDateChange={followUpDate => pushQuery({ followUpDate })}
+        onInquiryDateChange={inquiryDate => pushQuery({ inquiryDate })}
         onVisitedDateChange={visitedDate => pushQuery({ visitedDate })}
         onBudgetApply={(budgetMin, budgetMax) => pushQuery({ budgetMin, budgetMax })}
         onClassificationChange={classification => pushQuery({ classification })}
