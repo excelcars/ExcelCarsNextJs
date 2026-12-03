@@ -26,6 +26,7 @@ type InquiryFiltersProps = {
   modelId: string
   variantId: string
   followUpDate: string
+  inquiryDate: string
   visitedDate: string
   budgetMin: string
   budgetMax: string
@@ -51,6 +52,7 @@ type InquiryFiltersProps = {
   onModelChange: (value: string) => void
   onVariantChange: (value: string) => void
   onFollowUpDateChange: (value: string) => void
+  onInquiryDateChange: (value: string) => void
   onVisitedDateChange: (value: string) => void
   onBudgetApply: (budgetMin: string, budgetMax: string) => void
   onClassificationChange: (value: string) => void
@@ -69,6 +71,7 @@ export function InquiryFilters({
   modelId,
   variantId,
   followUpDate,
+  inquiryDate,
   visitedDate,
   budgetMin,
   budgetMax,
@@ -94,6 +97,7 @@ export function InquiryFilters({
   onModelChange,
   onVariantChange,
   onFollowUpDateChange,
+  onInquiryDateChange,
   onVisitedDateChange,
   onBudgetApply,
   onClassificationChange,
@@ -141,6 +145,7 @@ export function InquiryFilters({
         <FormDropdown label="Sub-status" value={subStatus === 'All' ? '' : subStatus} options={subStatusSuggestions.map(value => ({ value, label: value }))} placeholder="All Sub-statuses" allowClear disabled={isRoutePending} onChange={value => onSubStatusChange(value || 'All')} />
         <VehicleFilterSelects makeId={makeId} modelId={modelId} variantId={variantId} makes={makes} models={models} variants={variants} disabled={isRoutePending} labeled onMakeChange={onMakeChange} onModelChange={onModelChange} onVariantChange={onVariantChange} />
         <DateFilterInput label="Follow-up Date" value={followUpDate} onChange={onFollowUpDateChange} disabled={isRoutePending} />
+        {quickFilter === 'newUnattended' && <DateFilterInput label="Inquiry Added Date" value={inquiryDate} onChange={onInquiryDateChange} disabled={isRoutePending} />}
         <DateFilterInput label="Visited Date" value={visitedDate} onChange={onVisitedDateChange} disabled={isRoutePending} />
         <Input label="Budget From" inputMode="numeric" value={formatIndianNumberInput(draftBudgetMin)} onChange={event => setDraftBudgetMin(normalizeIntegerInput(event.target.value))} placeholder="Minimum budget" disabled={isRoutePending} />
         <div className="flex flex-wrap items-end gap-2">

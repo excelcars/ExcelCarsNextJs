@@ -70,6 +70,7 @@ function calculatePayoutAmount(input: InsuranceFormInput): Prisma.Decimal | null
 }
 
 async function findDuplicateRegistration(registrationNo: string, expiryDate: Date, excludingInsuranceId = -1) {
+  if (!registrationNo) return null
   const matches = await prisma.$queryRaw<Array<{ insuranceMainId: number }>>`
     SELECT insurance_main_id AS "insuranceMainId"
     FROM insurance_main
@@ -84,7 +85,7 @@ async function findDuplicateRegistration(registrationNo: string, expiryDate: Dat
 function validateInsuranceInput(input: InsuranceFormInput): string | null {
   if (!input.agentPartnerId || !Number.isInteger(input.agentPartnerId) || input.agentPartnerId <= 0) return 'Select an insurance agent.'
   if (!input.customerId || !Number.isInteger(input.customerId) || input.customerId <= 0) return 'Select a customer.'
-  if (!normalizeRegistrationNo(input.carRegistrationNo)) return 'Registration number is required.'
+  if (input.carType === 'PreOwned' && !normalizeRegistrationNo(input.carRegistrationNo)) return 'Registration number is required for preowned cars.'
   if (!INSURANCE_CAR_TYPES.has(input.carType)) return 'Select a valid car type.'
   if (!input.carMakeLegacy.trim() || !input.carModelLegacy.trim() || !input.carVariantLegacy.trim()) return 'Car make, model, and variant are required.'
   if (input.carYear === null || !Number.isInteger(input.carYear) || !isValidYear(input.carYear)) return 'Enter a valid car year.'
@@ -134,7 +135,7 @@ function buildData(input: InsuranceFormInput) {
     carModelLegacy: input.carModelLegacy || null,
     carVariantLegacy: input.carVariantLegacy || null,
     carYear: input.carYear,
-    carRegistrationNo: normalizeRegistrationNo(input.carRegistrationNo),
+    carRegistrationNo: normalizeRegistrationNo(input.carRegistrationNo) || null,
     insurancePremium: input.insurancePremium,
     oDPremium: input.oDPremium,
     payoutPercentageOdPremium: input.payoutPercentageOdPremium,
