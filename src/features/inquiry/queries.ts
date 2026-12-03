@@ -130,11 +130,12 @@ function buildInquiryWhere({ search, status, classification, source, locationId,
     if (inquiryDateFrom) range.gte = new Date(`${inquiryDateFrom}T00:00:00.000`)
     if (inquiryDateTo) { const end = new Date(`${inquiryDateTo}T00:00:00.000`); end.setDate(end.getDate() + 1); range.lt = end }
     where.dateOfInquiry = range
-  } else if (inquiryDate) {
+  }
+  if (inquiryDate) {
     const start = new Date(`${inquiryDate}T00:00:00.000`)
     const end = new Date(start)
     end.setDate(end.getDate() + 1)
-    where.dateOfInquiry = { gte: start, lt: end }
+    andConditions.push({ dateOfInquiry: { gte: start, lt: end } })
   }
   if (visitedDate) {
     const start = new Date(`${visitedDate}T00:00:00.000`)
