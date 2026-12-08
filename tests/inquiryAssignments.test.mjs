@@ -25,6 +25,75 @@ const ownershipImports = prisma => ({
 const ownership = load('src/lib/access/inquiryOwnership.ts', ownershipImports({}))
 const appointments = load('src/lib/inquiryAppointments.ts', {})
 
+function previousInquiryRoute({ restricted = true, hidden = false, rows = [], authorized = true, signedIn = true } = {}) {
+  const queries = [], detailQueries = []
+  const api = load('app/api/inquiry/previous/route.ts', {
+    'next/server': { NextResponse: { json: (body, options) => ({ body: plain(body), status: options?.status ?? 200 }) } },
+    '@prisma/client': { Prisma },
+    '../../../../auth': { auth: async () => signedIn ? {} : null },
+    '@/lib/access/inquiryOwnership': {
+      buildInquiryOwnershipWhere: ownership.buildInquiryOwnershipWhere,
+      getInquiryOwnershipScopeForRoute: async () => ({ userId: authorized ? 7 : null, restrictToUserId: restricted ? 7 : null, ownershipMode: 'assigned-only' }),
+    },
+    '@/lib/db/prisma': { prisma: {
+      $queryRaw: async sql => {
+        queries.push(sql)
+        return sql.sql.includes('SELECT EXISTS') ? [{ exists: hidden }] : rows.map(row => ({ inquiry_id: row.inquiryId }))
+      },
+      inquiry: { findMany: async args => { detailQueries.push(args); return rows } },
+    } },
+  })
+  return { get: query => api.GET({ nextUrl: new URL(`https://crm.test/api/inquiry/previous?${query}`) }), queries, detailQueries }
+}
+
+test('assistant gets existence-only alert for another assignee or unassigned inquiries', async () => {
+  const route = previousInquiryRoute({ hidden: true })
+  const result = await route.get('mobile=%2B91%209637748994&excludeInquiryId=42')
+  assert.deepEqual(result.body, { inquiries: [], hasRestrictedMatch: true })
+  assert.equal(route.detailQueries.length, 0)
+  const [existence, visible] = route.queries
+  assert.match(existence.sql, /SELECT EXISTS/)
+  assert.match(existence.sql, /assigned_to IS DISTINCT FROM \?/)
+  assert.doesNotMatch(existence.sql, /LIMIT/)
+  assert.match(existence.sql, /c\.cust_mobile/)
+  assert.match(existence.sql, /'\\D'/)
+  assert.ok(existence.values.includes('9637748994'))
+  assert.match(existence.sql, /i\.inquiry_id <> \?/)
+  assert.ok(existence.values.includes(42))
+  assert.match(visible.sql, /i\.assigned_to = \?[\s\S]*LIMIT 20/)
+})
+
+test('assistant keeps details for own matches while other matches disclose only existence', async () => {
+  const row = { inquiryId: 1, mobileno: '9637748994', customer: null, inquiryCarDetails: [], status: 'Open' }
+  const route = previousInquiryRoute({ hidden: true, rows: [row] })
+  const result = await route.get('mobile=9637748994')
+  assert.equal(result.body.hasRestrictedMatch, true)
+  assert.equal(result.body.inquiries[0].inquiryId, 1)
+  assert.deepEqual(plain(route.detailQueries[0].where.AND[1]), { assignedTo: 7 })
+})
+
+test('no duplicate returns no warning; admin lookup retains unrestricted details', async () => {
+  const empty = await previousInquiryRoute().get('mobile=9637748994')
+  assert.deepEqual(empty.body, { inquiries: [], hasRestrictedMatch: false })
+  const row = { inquiryId: 2, mobileno: '9637748994', customer: null, inquiryCarDetails: [], status: 'Closed' }
+  const admin = previousInquiryRoute({ restricted: false, rows: [row] })
+  assert.equal((await admin.get('mobile=9637748994')).body.inquiries[0].inquiryId, 2)
+  assert.equal(admin.queries.length, 1)
+  assert.doesNotMatch(admin.queries[0].sql, /assigned_to/)
+  assert.equal(admin.detailQueries[0].where.AND.length, 1)
+})
+
+test('previous inquiry lookup still requires authorization and ignores empty input', async () => {
+  for (const [options, status] of [[{ signedIn: false }, 401], [{ authorized: false }, 403]]) {
+    const route = previousInquiryRoute(options)
+    assert.equal((await route.get('mobile=9637748994')).status, status)
+    assert.equal(route.queries.length, 0)
+  }
+  const route = previousInquiryRoute()
+  assert.deepEqual((await route.get('')).body, { inquiries: [], hasRestrictedMatch: false })
+  assert.equal(route.queries.length, 0)
+})
+
 for (const [roleId, roleName, restricted] of [[4, 'InquiryAssistant', true], [1, 'SystemAdmin', false], [2, 'SuperAdmin', false]]) {
   test(`${roleName}: enquiry access follows saved assignment after reassignment`, async () => {
     let where

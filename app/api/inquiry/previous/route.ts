@@ -23,28 +23,46 @@ export async function GET(req: NextRequest) {
   const variantIds = (req.nextUrl.searchParams.get('variantIds') ?? '').split(',').map(Number).filter(Number.isFinite)
   const normalizedMobile = normalizeMobile(mobile)
 
-  if (!normalizedMobile && !customerId) return NextResponse.json([])
+  if (!normalizedMobile && !customerId) return NextResponse.json({ inquiries: [], hasRestrictedMatch: false })
 
   const whereClauses: Prisma.Sql[] = []
   if (normalizedMobile) {
     whereClauses.push(
-      Prisma.sql`RIGHT(regexp_replace(COALESCE(mobileno, ''), '\D', '', 'g'), 10) = ${normalizedMobile}`,
+      Prisma.sql`(RIGHT(regexp_replace(COALESCE(i.mobileno, ''), '\\D', '', 'g'), 10) = ${normalizedMobile}
+        OR RIGHT(regexp_replace(COALESCE(c.cust_mobile, ''), '\\D', '', 'g'), 10) = ${normalizedMobile})`,
     )
   }
   if (customerId) {
-    whereClauses.push(Prisma.sql`customer_id = ${customerId}`)
+    whereClauses.push(Prisma.sql`i.customer_id = ${customerId}`)
   }
 
+  const matchWhere = Prisma.sql`(${Prisma.join(whereClauses, ' OR ')})
+    ${excludeInquiryId ? Prisma.sql`AND i.inquiry_id <> ${excludeInquiryId}` : Prisma.empty}`
+
+  // Records outside the assistant's access disclose existence only.
+  const restrictedMatches = ownershipScope.restrictToUserId
+    ? await prisma.$queryRaw<Array<{ exists: boolean }>>(Prisma.sql`
+        SELECT EXISTS (
+          SELECT 1 FROM inquiry i
+          LEFT JOIN customer c ON c.cust_id = i.customer_id
+          WHERE ${matchWhere}
+            AND i.assigned_to IS DISTINCT FROM ${ownershipScope.restrictToUserId}
+        ) AS "exists"
+      `)
+    : []
+  const hasRestrictedMatch = restrictedMatches[0]?.exists === true
+
   const rawMatches = await prisma.$queryRaw<Array<{ inquiry_id: number }>>(Prisma.sql`
-    SELECT inquiry_id
-    FROM inquiry
-    WHERE (${Prisma.join(whereClauses, ' OR ')})
-      ${excludeInquiryId ? Prisma.sql`AND inquiry_id <> ${excludeInquiryId}` : Prisma.empty}
-    ORDER BY inquiry_id DESC
+    SELECT i.inquiry_id
+    FROM inquiry i
+    LEFT JOIN customer c ON c.cust_id = i.customer_id
+    WHERE ${matchWhere}
+      ${ownershipScope.restrictToUserId ? Prisma.sql`AND i.assigned_to = ${ownershipScope.restrictToUserId}` : Prisma.empty}
+    ORDER BY i.inquiry_id DESC
     LIMIT 20
   `)
 
-  if (rawMatches.length === 0) return NextResponse.json([])
+  if (rawMatches.length === 0) return NextResponse.json({ inquiries: [], hasRestrictedMatch })
 
   const rows = await prisma.inquiry.findMany({
     where: {
@@ -93,5 +111,5 @@ export async function GET(req: NextRequest) {
     }
   })
 
-  return NextResponse.json(enrichedRows)
+  return NextResponse.json({ inquiries: enrichedRows, hasRestrictedMatch })
 }
