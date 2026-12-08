@@ -270,6 +270,8 @@ Required API surfaces:
 ## 6. Duplicate Detection
 Current duplicate warning logic uses `GET /api/inquiry/previous`.
 
+The endpoint returns `{ inquiries, hasRestrictedMatch }`. Inquiry Assistants receive a generic warning when a matching number or linked customer exists on another user's inquiry or an unassigned inquiry. Only the existence flag is returned for these records; their identifiers and details remain private. Detailed matches remain restricted to the assistant's assigned inquiries. Mobile matching checks both inquiry and linked customer numbers, normalizes formatting/country prefixes, and excludes the inquiry currently being edited.
+
 It checks:
 - normalized mobile overlap
 - linked customer overlap

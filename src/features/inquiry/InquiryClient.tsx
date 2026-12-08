@@ -902,6 +902,7 @@ export function InquiryClient({
   const [modelNameCache, setModelNameCache] = useState<Record<number, string>>({})
   const [variantNameCache, setVariantNameCache] = useState<Record<number, string>>({})
   const [previousInquiries, setPreviousInquiries] = useState<PreviousInquiryMatch[]>([])
+  const [hasRestrictedInquiryMatch, setHasRestrictedInquiryMatch] = useState(false)
   const [previousInquiryLoading, setPreviousInquiryLoading] = useState(false)
   const [previousInquiryError, setPreviousInquiryError] = useState('')
   const [inventoryMatches, setInventoryMatches] = useState<InventoryMatch[]>([])
@@ -1212,12 +1213,16 @@ export function InquiryClient({
   useEffect(() => {
     if (!modal) {
       setPreviousInquiries([])
+      setHasRestrictedInquiryMatch(false)
       setPreviousInquiryError('')
       setPreviousInquiryLoading(false)
       return
     }
 
     const mobile = form.mobileno.trim()
+    const requestId = ++previousInquiryRequestRef.current
+    setPreviousInquiries([])
+    setHasRestrictedInquiryMatch(false)
     const customerId = form.customerId
     if (previousInquiryDebounceRef.current) clearTimeout(previousInquiryDebounceRef.current)
 
@@ -1228,8 +1233,8 @@ export function InquiryClient({
       return
     }
 
+    let cancelled = false
     previousInquiryDebounceRef.current = setTimeout(async () => {
-      const requestId = ++previousInquiryRequestRef.current
       setPreviousInquiryLoading(true)
       setPreviousInquiryError('')
       try {
@@ -1241,24 +1246,26 @@ export function InquiryClient({
         if (editId) params.set('excludeInquiryId', String(editId))
         const res = await fetch(`/api/inquiry/previous?${params.toString()}`)
         const payload = await res.json()
-        if (previousInquiryRequestRef.current !== requestId) return
+        if (cancelled || previousInquiryRequestRef.current !== requestId) return
         if (!res.ok) {
           setPreviousInquiries([])
           setPreviousInquiryError(payload.error ?? 'Could not check previous inquiries.')
           return
         }
-        setPreviousInquiries(Array.isArray(payload) ? payload : [])
+        setPreviousInquiries(Array.isArray(payload.inquiries) ? payload.inquiries : [])
+        setHasRestrictedInquiryMatch(payload.hasRestrictedMatch === true)
       } catch {
-        if (previousInquiryRequestRef.current !== requestId) return
+        if (cancelled || previousInquiryRequestRef.current !== requestId) return
         setPreviousInquiries([])
         setPreviousInquiryError('Could not check previous inquiries.')
       } finally {
-        if (previousInquiryRequestRef.current === requestId) setPreviousInquiryLoading(false)
+        if (!cancelled && previousInquiryRequestRef.current === requestId) setPreviousInquiryLoading(false)
       }
     }, 300)
 
     return () => {
       if (previousInquiryDebounceRef.current) clearTimeout(previousInquiryDebounceRef.current)
+      cancelled = true
     }
   }, [editId, form.customerId, form.inquiryCars, form.mobileno, modal])
 
@@ -1599,10 +1606,11 @@ export function InquiryClient({
     <div className="rounded-lg border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700">{previousInquiryError}</div>
   ) : previousInquiryLoading ? (
     <div className="rounded-lg border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-800">Checking existing inquiries for this customer...</div>
-  ) : previousInquiries.length > 0 ? (
-    <section className="rounded-lg border-2 border-amber-300 bg-amber-50 px-4 py-4 shadow-sm">
-      <div className="text-sm font-bold text-amber-950">Existing inquiries found for this customer ({previousInquiries.length})</div>
-      <div className="mt-1 text-xs text-amber-900">Review these before creating another inquiry. You can still continue if this is genuinely new.</div>
+  ) : previousInquiries.length > 0 || hasRestrictedInquiryMatch ? (
+    <section role="alert" className="rounded-lg border-2 border-amber-300 bg-amber-50 px-4 py-4 shadow-sm">
+      <div className="text-sm font-bold text-amber-950">{hasRestrictedInquiryMatch ? 'An inquiry with this customer or mobile number already exists in the CRM.' : `Existing inquiries found for this customer (${previousInquiries.length})`}</div>
+      {hasRestrictedInquiryMatch ? <div className="mt-1 text-xs text-amber-900">Details of inquiries outside your access are private. Contact your manager for assistance.</div> : null}
+      <div className="mt-1 text-xs text-amber-900">Check the existing inquiry before creating another. You can still continue if this is a new inquiry.</div>
       <div className="mt-3 space-y-2">
         {previousInquiries.slice(0, 3).map(match => (
           <div key={match.inquiryId} className="flex flex-wrap items-center justify-between gap-2 rounded-md border border-amber-200 bg-white px-3 py-2 text-xs text-gray-700">
