@@ -14,7 +14,8 @@ export async function GET(req: NextRequest) {
   const session = await auth()
   if (!session) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
 
-  const ownershipScope = await getInquiryOwnershipScopeForRoute('/inquiry')
+  const route = req.nextUrl.searchParams.get('route') === '/followup' ? '/followup' : '/inquiry'
+  const ownershipScope = await getInquiryOwnershipScopeForRoute(route)
   if (!ownershipScope.userId) return NextResponse.json({ error: 'You do not have access to inquiries.' }, { status: 403 })
 
   const mobile = req.nextUrl.searchParams.get('mobile')?.trim() ?? ''
