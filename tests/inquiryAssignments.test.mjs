@@ -3,15 +3,16 @@ import { readFileSync } from 'node:fs'
 import { runInNewContext } from 'node:vm'
 import test from 'node:test'
 import ts from 'typescript'
+import * as jsxRuntime from 'react/jsx-runtime'
 import { Prisma } from '@prisma/client'
 import { FOLLOWUP_LEGACY_SUB_STATUS_OPTIONS } from '../src/lib/inquiryFollowupValidation.ts'
 
-function load(path, imports) {
+function load(path, imports, globals = {}) {
   const source = ts.transpileModule(readFileSync(new URL(`../${path}`, import.meta.url), 'utf8'), {
-    compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 },
+    compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022, jsx: ts.JsxEmit.ReactJSX },
   }).outputText
   const compiledModule = { exports: {} }
-  runInNewContext(source, { module: compiledModule, exports: compiledModule.exports, console, process: { env: { NODE_ENV: 'test' } }, require(name) {
+  runInNewContext(source, { ...globals, module: compiledModule, exports: compiledModule.exports, console, process: { env: { NODE_ENV: 'test' } }, require(name) {
     assert.ok(name in imports, `Unexpected import in ${path}: ${name}`)
     return imports[name]
   } })
@@ -25,15 +26,18 @@ const ownershipImports = prisma => ({
 const ownership = load('src/lib/access/inquiryOwnership.ts', ownershipImports({}))
 const appointments = load('src/lib/inquiryAppointments.ts', {})
 
-function previousInquiryRoute({ restricted = true, hidden = false, rows = [], authorized = true, signedIn = true } = {}) {
-  const queries = [], detailQueries = []
+function previousInquiryRoute({ restricted = true, hidden = false, rows = [], authorized = true, signedIn = true, allowedRoute } = {}) {
+  const queries = [], detailQueries = [], routes = []
   const api = load('app/api/inquiry/previous/route.ts', {
     'next/server': { NextResponse: { json: (body, options) => ({ body: plain(body), status: options?.status ?? 200 }) } },
     '@prisma/client': { Prisma },
     '../../../../auth': { auth: async () => signedIn ? {} : null },
     '@/lib/access/inquiryOwnership': {
       buildInquiryOwnershipWhere: ownership.buildInquiryOwnershipWhere,
-      getInquiryOwnershipScopeForRoute: async () => ({ userId: authorized ? 7 : null, restrictToUserId: restricted ? 7 : null, ownershipMode: 'assigned-only' }),
+      getInquiryOwnershipScopeForRoute: async route => {
+        routes.push(route)
+        return { userId: authorized && (!allowedRoute || allowedRoute === route) ? 7 : null, restrictToUserId: restricted ? 7 : null, ownershipMode: 'assigned-only' }
+      },
     },
     '@/lib/db/prisma': { prisma: {
       $queryRaw: async sql => {
@@ -43,8 +47,147 @@ function previousInquiryRoute({ restricted = true, hidden = false, rows = [], au
       inquiry: { findMany: async args => { detailQueries.push(args); return rows } },
     } },
   })
-  return { get: query => api.GET({ nextUrl: new URL(`https://crm.test/api/inquiry/previous?${query}`) }), queries, detailQueries }
+  return { get: query => api.GET({ nextUrl: new URL(`https://crm.test/api/inquiry/previous?${query}`) }), queries, detailQueries, routes }
 }
+
+test('follow-up duplicate lookup uses its own permission and preserves restricted ownership and self exclusion', async () => {
+  const route = previousInquiryRoute({ allowedRoute: '/followup', hidden: true })
+  const result = await route.get('route=%2Ffollowup&mobile=9637748994&excludeInquiryId=42')
+  assert.equal(result.status, 200)
+  assert.deepEqual(result.body, { inquiries: [], hasRestrictedMatch: true })
+  assert.deepEqual(route.routes, ['/followup'])
+  for (const query of route.queries) {
+    assert.match(query.sql, /i\.inquiry_id <> \?/)
+    assert.ok(query.values.includes(42))
+  }
+  assert.match(route.queries[1].sql, /i\.assigned_to = \?/)
+  assert.equal((await previousInquiryRoute({ allowedRoute: '/inquiry' }).get('route=%2Ffollowup&mobile=9637748994')).status, 403)
+  const invalid = previousInquiryRoute({ allowedRoute: '/followup' })
+  assert.equal((await invalid.get('route=%2Frto&mobile=9637748994')).status, 403)
+  assert.deepEqual(invalid.routes, ['/inquiry'])
+})
+
+function duplicateAlert(fetch) {
+  let cursor, effect, cleanup, dependencies, timer
+  const states = []
+  const react = {
+    useState(initial) {
+      const slot = cursor++
+      if (!(slot in states)) states[slot] = initial
+      return [states[slot], value => { states[slot] = value }]
+    },
+    useEffect(callback, next) {
+      if (!dependencies || next.some((value, i) => value !== dependencies[i])) {
+        effect = callback
+        dependencies = next
+      }
+    },
+  }
+  const { DuplicateInquiryAlert } = load('src/features/followup/DuplicateInquiryAlert.tsx', {
+    react, 'react/jsx-runtime': jsxRuntime,
+  }, {
+    URLSearchParams, AbortController, fetch,
+    setTimeout: callback => { timer = callback; return 1 },
+    clearTimeout: () => { timer = undefined },
+  })
+  return {
+    render(props = { inquiryId: 42, mobile: '+91 96377 48994' }) {
+      cursor = 0
+      const tree = DuplicateInquiryAlert(props)
+      if (effect) {
+        cleanup?.()
+        const next = effect
+        effect = undefined
+        cleanup = next()
+      }
+      return tree
+    },
+    run: () => { const next = timer; timer = undefined; return next?.() },
+    unmount: () => cleanup?.(),
+  }
+}
+function alertText(tree) {
+  if (tree == null || typeof tree === 'boolean') return ''
+  if (Array.isArray(tree)) return tree.map(alertText).join(' ')
+  return typeof tree === 'object' ? alertText(tree.props?.children) : String(tree)
+}
+
+test('follow-up alert normalizes mobile, excludes self and displays allowed owner details', async () => {
+  let requested
+  const ui = duplicateAlert(async url => {
+    requested = new URL(url, 'https://crm.test')
+    return { ok: true, json: async () => ({ inquiries: [{ inquiryId: 8, inquiryNo: 'INQ/8', inquiryOwner: 'Employee Two', status: 'FollowUp' }] }) }
+  })
+  assert.equal(ui.render().props.role, 'status')
+  await ui.run()
+  assert.equal(requested.searchParams.get('mobile'), '9637748994')
+  assert.equal(requested.searchParams.get('excludeInquiryId'), '42')
+  assert.equal(requested.searchParams.get('route'), '/followup')
+  const tree = ui.render()
+  assert.equal(tree.props.role, 'alert')
+  assert.match(alertText(tree), /INQ\/8.*Employee Two/)
+  assert.match(alertText(tree), /You can still save this follow-up/)
+  ui.unmount()
+})
+
+test('follow-up alert warns about restricted matches without rendering private details', async () => {
+  const ui = duplicateAlert(async () => ({ ok: true, json: async () => ({ inquiries: [], hasRestrictedMatch: true }) }))
+  ui.render()
+  await ui.run()
+  assert.match(alertText(ui.render()), /already exists/)
+  assert.match(alertText(ui.render()), /outside your access are private/)
+  assert.doesNotMatch(alertText(ui.render()), /Owner:/)
+  ui.unmount()
+})
+
+test('follow-up alert stays absent for no match or incomplete mobile and supports linked customers', async () => {
+  const requests = []
+  const ui = duplicateAlert(async url => { requests.push(url); return { ok: true, json: async () => ({ inquiries: [], hasRestrictedMatch: false }) } })
+  ui.render()
+  await ui.run()
+  assert.equal(ui.render(), null)
+  assert.equal(ui.render({ inquiryId: 42, mobile: '963' }), null)
+  await ui.run()
+  assert.equal(requests.length, 1)
+  const linked = { inquiryId: 42, mobile: '', customerId: 9 }
+  ui.render(linked)
+  await ui.run()
+  assert.equal(new URL(requests[1], 'https://crm.test').searchParams.get('customerId'), '9')
+  assert.equal(ui.render(linked), null)
+  ui.unmount()
+})
+
+test('follow-up alert reports failed checks instead of implying no duplicates', async () => {
+  for (const fetch of [async () => { throw new Error('offline') }, async () => ({ ok: false, json: async () => ({ error: 'Access denied' }) })]) {
+    const ui = duplicateAlert(fetch)
+    ui.render()
+    await ui.run()
+    assert.equal(ui.render().props.role, 'alert')
+    assert.match(alertText(ui.render()), /Could not check|Access denied/)
+    ui.unmount()
+  }
+})
+
+test('changing the mobile hides stale warnings and ignores a late response after cancellation', async () => {
+  let resolveFirst, firstSignal, calls = 0
+  const ui = duplicateAlert(async (url, options) => {
+    if (++calls === 1) {
+      firstSignal = options.signal
+      return new Promise(resolve => { resolveFirst = resolve })
+    }
+    return { ok: true, json: async () => ({ inquiries: [], hasRestrictedMatch: false }) }
+  })
+  ui.render()
+  const first = ui.run()
+  const changed = { inquiryId: 43, mobile: '9876543210' }
+  assert.equal(ui.render(changed).props.role, 'status')
+  assert.equal(firstSignal.aborted, true)
+  await ui.run()
+  resolveFirst({ ok: true, json: async () => ({ inquiries: [], hasRestrictedMatch: true }) })
+  await first
+  assert.equal(ui.render(changed), null)
+  ui.unmount()
+})
 
 test('assistant gets existence-only alert for another assignee or unassigned inquiries', async () => {
   const route = previousInquiryRoute({ hidden: true })
