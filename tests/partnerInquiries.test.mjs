@@ -143,7 +143,13 @@ test('webhook saves resolved catalog fields, keeps original text and retains unm
     partnerWebhookLead: { create: async () => ({ partnerWebhookLeadId: 1 }), update: async () => {} },
     inquiry: { create: async ({ data }) => { created = data; return { inquiryId: 7 } } },
     $executeRaw: async () => 0,
-    $queryRaw: async query => query.sql.includes('MAX') ? [{ max_inquiry_number: 1 }] : [],
+    $queryRaw: async query => {
+      if (query.sql.includes('MAX')) return [{ max_inquiry_number: 1 }]
+      assert.match(query.sql, /lower\(regexp_replace\(trim\(COALESCE\(cust_name/)
+      assert.ok(query.sql.includes('\\s+'), 'SQL must retain the whitespace normalization escape')
+      assert.equal(query.values[1], 'test', 'customer matching must include the normalized submitted name')
+      return []
+    },
     $transaction: async callback => callback(db),
   }
   const api = load('src/features/inquiry/partnerWebhook.ts', {

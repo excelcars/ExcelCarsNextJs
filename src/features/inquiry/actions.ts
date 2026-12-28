@@ -19,6 +19,7 @@ import { INQUIRY_INVENTORY_WORKFLOW_OPTIONS, type InquiryInventoryWorkflowType }
 import { ensureInquirySourceMasterSeed } from './sourceMaster.server'
 import { ensureInquiryLocationMasterSeed } from './locationMaster.server'
 import { rememberPartnerVehicleMapping, PartnerVehicleMappingError } from './partnerVehicleMapping.server'
+import { customerNamesMatch } from './customerIdentity'
 
 export interface InquiryFormInput {
   inquiryNo: string
@@ -172,7 +173,7 @@ async function resolveInquiryContact(input: InquiryFormInput) {
     }
 
     const existingByMobile = trimmedMobile ? await findCustomerByNormalizedMobile(trimmedMobile) : null
-    if (existingByMobile) {
+    if (existingByMobile && customerNamesMatch(existingByMobile.custName, trimmedName)) {
       const normalizedExistingMobile = normalizeMobile(existingByMobile.custMobile)
       const normalizedIncomingMobile = normalizeMobile(trimmedMobile)
 

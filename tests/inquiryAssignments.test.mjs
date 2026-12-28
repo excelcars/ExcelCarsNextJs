@@ -5,6 +5,7 @@ import test from 'node:test'
 import ts from 'typescript'
 import { Prisma } from '@prisma/client'
 import { FOLLOWUP_LEGACY_SUB_STATUS_OPTIONS } from '../src/lib/inquiryFollowupValidation.ts'
+import { customerNamesMatch } from '../src/features/inquiry/customerIdentity.ts'
 
 function load(path, imports) {
   const source = ts.transpileModule(readFileSync(new URL(`../${path}`, import.meta.url), 'utf8'), {
@@ -346,7 +347,7 @@ test('legacy dashboard aggregate counts assignees, restricts assistant SQL, and 
 })
 
 test('creation persists creator assignment; reassignment and clearing survive subsequent reads', async () => {
-  let row, allowed = true, owned = true
+  let row, savedInquiryData, allowed = true, owned = true
   const revalidated = []
   const db = {
     inquirySourceMaster: { findUnique: async () => ({ sourceId: 1, code: 'WalkIn', displayName: 'Walk In', isActive: true }) },
@@ -354,13 +355,14 @@ test('creation persists creator assignment; reassignment and clearing survive su
     $queryRaw: async () => [{ max_inquiry_number: 5 }],
     userTable: { findUnique: async ({ where }) => ({ userId: where.userId, status: 'Active', roleName: 'InquiryAssistant' }) },
     inquiry: {
-      create: async ({ data }) => { row = { inquiryId: 10, inquiryNo: data.inquiryNo, assignedTo: data.assignedToUser.connect.userId, createdBy: data.createdByUser.connect.userId }; return row },
+      create: async ({ data }) => { savedInquiryData = data; row = { inquiryId: 10, inquiryNo: data.inquiryNo, assignedTo: data.assignedToUser.connect.userId, createdBy: data.createdByUser.connect.userId }; return row },
       findUnique: async () => row,
       update: async ({ data }) => { row.assignedTo = data.assignedToUser.connect?.userId ?? null; return row },
     },
     $transaction: async callback => callback(db),
   }
   const imports = {
+    './customerIdentity': { customerNamesMatch },
     '@/lib/db/prisma': { prisma: db }, '@prisma/client': { Prisma },
     'next/cache': { revalidatePath: path => revalidated.push(path) },
     '@/lib/access/accessControl': { getAuthorizedUserIdForRoute: async () => allowed ? 7 : null },
@@ -394,4 +396,26 @@ test('creation persists creator assignment; reassignment and clearing survive su
   assert.equal((await db.inquiry.findUnique()).assignedTo, null)
   allowed = false
   assert.equal((await api.assignInquiry({ inquiryId: 10, assignedToUserId: 7 })).success, false)
+
+  allowed = true
+  db.$queryRaw = async query => query.sql.includes('SELECT cust_id') ? [{ cust_id: 1 }] : [{ max_inquiry_number: 5 }]
+  let customerCreates = 0
+  db.customer.create = async ({ data }) => { customerCreates++; return { custId: 2, ...data } }
+  const contactInput = {
+    inquiryNo: '', dateOfInquiry: '2026-11-18', sourceCode: 'WalkIn', sourceDetail: '', locationId: null, location: '',
+    customerId: null, customerNameLegacy: 'Sabir Rehman', mobileno: '9876543210', email: 'sabir@example.com',
+    status: 'Open', classification: 'Warm', subStatus: '', remark: '', followUpDate: '',
+    inquiryCars: [], visitedDateOfCustomer: '', budgetOfCustomer: null,
+  }
+  const separateContact = await api.createInquiry(contactInput)
+  assert.equal(separateContact.success, true, separateContact.error)
+  assert.equal(savedInquiryData.customer.connect.custId, 2)
+  assert.equal(savedInquiryData.customerNameLegacy, 'Sabir Rehman')
+  assert.equal(savedInquiryData.email, 'sabir@example.com')
+  assert.equal(customerCreates, 1)
+
+  const matchingContact = await api.createInquiry({ ...contactInput, customerNameLegacy: ' customer ', email: '' })
+  assert.equal(matchingContact.success, true, matchingContact.error)
+  assert.equal(savedInquiryData.customer.connect.custId, 1)
+  assert.equal(customerCreates, 1)
 })
