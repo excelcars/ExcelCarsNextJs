@@ -148,10 +148,11 @@ function parseWebsite(payload: Payload): { lead: AcceptedLead | null; error?: st
     },
   }
 }
-async function findCustomerId(mobile: string) {
+async function findCustomerId(mobile: string, customerName: string) {
   const rows = await prisma.$queryRaw<Array<{ cust_id: number }>>(Prisma.sql`
     SELECT cust_id FROM customer
     WHERE RIGHT(regexp_replace(COALESCE(cust_mobile, ''), '\\D', '', 'g'), 10) = ${mobile}
+      AND lower(regexp_replace(trim(COALESCE(cust_name, '')), '\\s+', ' ', 'g')) = ${customerName.trim().replace(/\s+/g, ' ').toLowerCase()}
     ORDER BY cust_id DESC LIMIT 1
   `)
   return rows[0]?.cust_id ?? null
@@ -203,7 +204,7 @@ const source = await prisma.inquirySourceMaster.findFirst({
   const sourceDetail = `Partner lead ID: ${lead.leadId}`
 
   const [customerId, assignment] = await Promise.all([
-    findCustomerId(lead.mobile),
+    findCustomerId(lead.mobile, lead.customerName),
     prisma.inquiryPortalAssignment.findFirst({ where: { sourceId: source.sourceId, isActive: true, assignedToUser: PORTAL_ASSIGNEE_WHERE }, select: { assignedToUserId: true } }),
   ])
 

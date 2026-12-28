@@ -6,6 +6,7 @@ import { useRouter, useSearchParams } from 'next/navigation'
 import { CarFront, Database, Plus, Download, Loader2, ChevronDown, Search } from 'lucide-react'
 import { ActionAlert, Badge, Btn, Input, Textarea, PageHeader, ConfirmDialog, Modal } from '@/components/ui'
 import { CustomerPicker } from '@/components/CustomerPicker'
+import { inquiryCustomerForEdit } from './customerIdentity'
 import { InquiryDetailView } from './InquiryDetailView'
 import { INQUIRY_STATUSES, INQUIRY_CLASSIFICATIONS, inquiryStatusLabel } from './queries'
 import { assignInquiry, createInquiry, updateInquiry, deleteInquiry, sendInquiryInventoryEmails, getInquiryDetail, getNextInquiryNumber, type InquiryCarInput, type InquiryFormInput } from './actions'
@@ -1412,6 +1413,7 @@ export function InquiryClient({
         carYear: normalizeInquiryCarYear(car.year),
         noOfOwners: car.noOfOwners ?? null,
       })) : []
+      const customer = inquiryCustomerForEdit(detail)
       const nextForm = {
         inquiryNo: detail.inquiryNo ?? '',
         dateOfInquiry: formatDateInput(detail.dateOfInquiry),
@@ -1420,10 +1422,10 @@ export function InquiryClient({
         sourceDetail: detail.sourceDetail ?? '',
         locationId: detail.locationId ?? null,
         location: detail.location ?? '',
-        customerId: detail.customerId,
-        customerNameLegacy: detail.customer ? detail.customer.custName : detail.customerNameLegacy ?? '',
-        mobileno: detail.customer ? detail.customer.custMobile ?? '' : detail.mobileno ?? '',
-        email: detail.customer ? detail.customer.custEmail ?? '' : detail.email ?? '',
+        customerId: customer?.custId ?? null,
+        customerNameLegacy: customer ? customer.custName : detail.customerNameLegacy ?? '',
+        mobileno: customer ? customer.custMobile ?? '' : detail.mobileno ?? '',
+        email: customer ? customer.custEmail ?? '' : detail.email ?? '',
         budgetOfCustomer: detail.budgetOfCustomer ? Number(detail.budgetOfCustomer) : null,
         visitedDateOfCustomer: formatDateInput(detail.visitedDateOfCustomer),
         classification: detail.classification ?? 'Warm',
@@ -1435,8 +1437,8 @@ export function InquiryClient({
       }
       setForm(nextForm)
       setSavedFormSnapshot(JSON.stringify(nextForm))
-      setSelectedCustomer(detail.customer)
-      setSavedCustomerSnapshot(customerSnapshot(detail.customer))
+      setSelectedCustomer(customer)
+      setSavedCustomerSnapshot(customerSnapshot(customer))
       resetCarEditor()
       setModelNameCache(Object.fromEntries(
         detail.inquiryCarDetails
